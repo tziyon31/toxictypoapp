@@ -9,7 +9,7 @@ RUN sed -i "s/\${env.ARTIFACTORY_USERNAME}/$ARTIFACTORY_USERNAME/g" settings.xml
 
 COPY pom.xml .
 COPY src ./src
-RUN mvn verify -DskipTests
+RUN mvn verify
 
 FROM eclipse-temurin:8-jre-alpine
 WORKDIR /app

@@ -34,14 +34,6 @@ pipeline {
             }
         }
         
-        stage('Unit Tests') {
-            steps {
-                dir('toxictypoapp') {
-                    sh 'mvn test'
-                }
-            }
-        }
-        
         stage('E2E Tests') {
             steps {
                 dir('toxictypoapp') {
