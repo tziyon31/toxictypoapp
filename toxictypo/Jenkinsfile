@@ -60,7 +60,8 @@ pipeline {
                                     sleep 1
                                 done
                             '''
-                            def testImage = docker.build("toxictypo-e2e", "-f src/test/Dockerfile .")
+                            
+                            def testImage = docker.build("toxictypo-e2e", "-f Dockerfile src/test")
                             
                             testImage.withRun("--network container:${container.id}") {
                                 sh '''
