@@ -11,6 +11,7 @@ pipeline {
         DOCKER_IMAGE = "toxictypoapp:${env.BUILD_NUMBER}"
         EC2_HOST = 'YOUR_EC2_IP_OR_HOSTNAME'  // למלא את כתובת ה-EC2
         MY_SLACK_CHANNEL = "#jenkins-tziyon"
+        ARTIFACTORY_HOST = '15.206.176.155:8081'
     }
     
     stages {
@@ -26,9 +27,9 @@ pipeline {
                         // Build Docker image
                         docker.build(
                             "${DOCKER_IMAGE}",
-                            "--network host " +
                             "--build-arg ARTIFACTORY_USERNAME=${env.ARTIFACTORY_USERNAME} " +
-                            "--build-arg ARTIFACTORY_PASSWORD=${env.ARTIFACTORY_PASSWORD} ."
+                            "--build-arg ARTIFACTORY_PASSWORD=${env.ARTIFACTORY_PASSWORD} " +
+                            "--build-arg ARTIFACTORY_HOST=${env.ARTIFACTORY_HOST} ."
                         )
                     }
                 }
