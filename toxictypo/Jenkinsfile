@@ -26,6 +26,7 @@ pipeline {
                         // Build Docker image
                         docker.build(
                             "${DOCKER_IMAGE}",
+                            "--network host " +
                             "--build-arg ARTIFACTORY_USERNAME=${env.ARTIFACTORY_USERNAME} " +
                             "--build-arg ARTIFACTORY_PASSWORD=${env.ARTIFACTORY_PASSWORD} ."
                         )
