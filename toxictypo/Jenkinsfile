@@ -24,13 +24,21 @@ pipeline {
                             sh 'cp ${SETTINGS_FILE} settings.xml'
                         }
                         
-                        // Build Docker image
-                        docker.build(
-                            "${DOCKER_IMAGE}",
-                            "--build-arg ARTIFACTORY_USERNAME=${env.ARTIFACTORY_USERNAME} " +
-                            "--build-arg ARTIFACTORY_PASSWORD=${env.ARTIFACTORY_PASSWORD} " +
-                            "--build-arg ARTIFACTORY_HOST=${env.ARTIFACTORY_HOST} ."
-                        )
+                        // Build Docker image עם credentials
+                        withCredentials([
+                            usernamePassword(
+                                credentialsId: 'artifactory-jenkins',
+                                usernameVariable: 'ARTIFACTORY_USERNAME',
+                                passwordVariable: 'ARTIFACTORY_PASSWORD'
+                            )
+                        ]) {
+                            docker.build(
+                                "${DOCKER_IMAGE}",
+                                "--build-arg ARTIFACTORY_USERNAME=${env.ARTIFACTORY_USERNAME} " +
+                                "--build-arg ARTIFACTORY_PASSWORD=${env.ARTIFACTORY_PASSWORD} " +
+                                "--build-arg ARTIFACTORY_HOST=${env.ARTIFACTORY_HOST} ."
+                            )
+                        }
                     }
                 }
             }
