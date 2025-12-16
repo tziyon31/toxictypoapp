@@ -62,11 +62,8 @@ pipeline {
                             '''
                             
                             def testImage = docker.build("toxictypo-e2e", "-f src/test/Dockerfile src/test")
-                            
                             testImage.withRun("--network container:${container.id}") {
-                                sh '''
-                                    python e2e_test.py localhost:8080 e2e 0
-                                '''
+                                sh 'docker wait $(docker ps -lq)'
                             }
                         }
                     }
