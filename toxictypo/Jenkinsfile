@@ -16,7 +16,7 @@ pipeline {
     stages {
         stage('Build') {
             steps {
-                dir('toxictypoapp') {
+                dir('toxictypo/toxictypoapp') {
                     script {
                         // העתק settings.xml מ-Jenkins Config File Management
                         configFileProvider([configFile(fileId: 'artifactory-maven-settings', variable: 'SETTINGS_FILE')]) {
@@ -36,7 +36,7 @@ pipeline {
         
         stage('E2E Tests') {
             steps {
-                dir('toxictypoapp') {
+                dir('toxictypo/toxictypoapp') {
                     script {
                         def appImage = docker.image("${DOCKER_IMAGE}")
                         
@@ -67,7 +67,7 @@ pipeline {
             steps {
                 sshagent(credentials: ['production-key']) {
                     script {
-                        dir('toxictypoapp') {
+                        dir('toxictypo/toxictypoapp') {
                             // העתק Dockerfile + settings.xml ל-EC2
                             sh """
                                 scp -o StrictHostKeyChecking=no Dockerfile ubuntu@${EC2_HOST}:/tmp/
