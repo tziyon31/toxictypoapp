@@ -1,5 +1,5 @@
 ToxicTypo LB
-------------
+-------------
 Toxic typo LB is based on ToxicTypoApp, but add an additional API: http://<server:port>/api/name
 - POST to it with a form param "name" to set the name
 - GET it to know what the last set name is
