@@ -9,7 +9,7 @@ pipeline {
     
     environment {
         DOCKER_IMAGE = "toxictypoapp:${env.BUILD_NUMBER}"
-        EC2_HOST = '3.108.218.51'
+        EC2_HOST = '10.0.4.54'
         MY_SLACK_CHANNEL = "#jenkins-tziyon"
         ARTIFACTORY_HOST = '15.206.176.155:8081'
     }
