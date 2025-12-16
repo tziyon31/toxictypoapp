@@ -12,10 +12,17 @@ pipeline {
         EC2_HOST = '10.0.4.54'
         MY_SLACK_CHANNEL = "#jenkins-tziyon"
         ARTIFACTORY_HOST = '15.206.176.155:8081'
+        BRANCH_NAME = "${env.BRANCH_NAME ?: env.GIT_BRANCH ?: 'unknown'}"
     }
     
     stages {
         stage('Build') {
+            when {
+                anyOf {
+                    branch 'main'
+                    pattern: 'feature/*', comparator: 'GLOB'
+                }
+            }
             steps {
                 dir('toxictypo/toxictypoapp') {
                     script {
@@ -45,6 +52,12 @@ pipeline {
         }
         
         stage('E2E Tests') {
+            when {
+                anyOf {
+                    branch 'main'
+                    pattern: 'feature/*', comparator: 'GLOB'
+                }
+            }
             steps {
                 dir('toxictypo/toxictypoapp') {
                     script {
@@ -72,6 +85,9 @@ pipeline {
         }
         
         stage('Deploy to AWS EC2') {
+            when {
+                branch 'main'
+            }
             steps {
                 sshagent(credentials: ['production-key']) {
                     script {
@@ -132,10 +148,13 @@ pipeline {
         failure {
             script {
                 def triggerType = env.CAUSE ?: "Manual"
+                def deployMessage = (env.BRANCH_NAME == 'main')
+                    ? "\n🔗 Build URL: ${env.BUILD_URL}" 
+                    : "\n📋 Feature branch validation failed\n🔗 Build URL: ${env.BUILD_URL}"
                 slackSend(
                     channel: env.MY_SLACK_CHANNEL,
                     color: 'danger',
-                    message: "❌ BUILD FAILED: Job '${env.JOB_NAME}' Build #${env.BUILD_NUMBER}\n🌿 Branch: ${env.BRANCH_NAME ?: env.GIT_BRANCH ?: 'N/A'}\n🔔 Trigger: ${triggerType}\n🔗 Build URL: ${env.BUILD_URL}"
+                    message: "❌ BUILD FAILED: Job '${env.JOB_NAME}' Build #${env.BUILD_NUMBER}\n🌿 Branch: ${BRANCH_NAME}\n🔔 Trigger: ${triggerType}${deployMessage}"
                 )
             }
             echo "Pipeline failed!"
@@ -143,13 +162,20 @@ pipeline {
         success {
             script {
                 def triggerType = env.CAUSE ?: "Manual"
+                def deployMessage = (env.BRANCH_NAME == 'main')
+                    ? "\n🚀 Application deployed to ${EC2_HOST}:8080\n🔗 Build URL: ${env.BUILD_URL}"
+                    : "\n✅ Feature branch validation passed\n🔗 Build URL: ${env.BUILD_URL}"
                 slackSend(
                     channel: env.MY_SLACK_CHANNEL,
                     color: 'good',
-                    message: "✅ BUILD SUCCESS: Job '${env.JOB_NAME}' Build #${env.BUILD_NUMBER}\n🌿 Branch: ${env.BRANCH_NAME ?: env.GIT_BRANCH ?: 'N/A'}\n🔔 Trigger: ${triggerType}\n🚀 Application deployed to ${EC2_HOST}:8080\n🔗 Build URL: ${env.BUILD_URL}"
+                    message: "✅ BUILD SUCCESS: Job '${env.JOB_NAME}' Build #${env.BUILD_NUMBER}\n🌿 Branch: ${BRANCH_NAME}\n🔔 Trigger: ${triggerType}${deployMessage}"
                 )
+                if (env.BRANCH_NAME == 'main') {
+                    echo "Pipeline succeeded! Application deployed to ${EC2_HOST}:8080"
+                } else {
+                    echo "Pipeline succeeded! Feature branch validation passed."
+                }
             }
-            echo "Pipeline succeeded! Application deployed to ${EC2_HOST}:8080"
         }
     }
 }
