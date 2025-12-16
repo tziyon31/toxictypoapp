@@ -20,7 +20,7 @@ pipeline {
             when {
                 anyOf {
                     branch 'main'
-                    pattern: 'feature/*', comparator: 'GLOB'
+                    expression { env.BRANCH_NAME?.startsWith('feature/') }
                 }
             }
             steps {
@@ -55,7 +55,7 @@ pipeline {
             when {
                 anyOf {
                     branch 'main'
-                    pattern: 'feature/*', comparator: 'GLOB'
+                    expression { env.BRANCH_NAME?.startsWith('feature/') }
                 }
             }
             steps {
