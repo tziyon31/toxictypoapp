@@ -9,7 +9,7 @@ pipeline {
     
     environment {
         DOCKER_IMAGE = "toxictypoapp:${env.BUILD_NUMBER}"
-        EC2_HOST = 'YOUR_EC2_IP_OR_HOSTNAME'  // למלא את כתובת ה-EC2
+        EC2_HOST = '3.108.218.51'
         MY_SLACK_CHANNEL = "#jenkins-tziyon"
         ARTIFACTORY_HOST = '15.206.176.155:8081'
     }
@@ -50,10 +50,10 @@ pipeline {
                     script {
                         def appImage = docker.image("${DOCKER_IMAGE}")
                         
-                        appImage.withRun("-p 8080:8080") { container ->
+                        appImage.withRun("-p 8083:8080") { container ->
                             sh '''
                                 for i in {1..30}; do
-                                    if curl -f http://localhost:8080/api/suggest/test > /dev/null 2>&1; then
+                                    if curl -f http://localhost:8083/api/suggest/test > /dev/null 2>&1; then
                                         echo "App is ready!"
                                         break
                                     fi
