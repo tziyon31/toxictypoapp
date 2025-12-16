@@ -3,7 +3,8 @@ WORKDIR /app
 ARG ARTIFACTORY_USERNAME
 ARG ARTIFACTORY_PASSWORD
 COPY settings.xml .
-RUN sed -i "s/\${env.ARTIFACTORY_USERNAME}/$ARTIFACTORY_USERNAME/g" settings.xml && \
+RUN mkdir -p /root/.m2 && \
+    sed -i "s/\${env.ARTIFACTORY_USERNAME}/$ARTIFACTORY_USERNAME/g" settings.xml && \
     sed -i "s/\${env.ARTIFACTORY_PASSWORD}/$ARTIFACTORY_PASSWORD/g" settings.xml && \
     mv settings.xml /root/.m2/settings.xml
 
