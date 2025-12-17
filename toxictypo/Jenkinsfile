@@ -11,6 +11,8 @@ pipeline {
         DOCKER_IMAGE = "toxictypoapp:${env.BUILD_NUMBER}"
         EC2_HOST = '10.0.4.54'
         EC2_HOST_2 = '10.0.9.208'
+        EC2_PRIVATE_IP_1 = '10.0.9.208'
+        EC2_PRIVATE_IP_2 = '10.0.4.54'
         MY_SLACK_CHANNEL = "#jenkins-tziyon"
         ARTIFACTORY_HOST = '15.206.176.155:8081'
         BRANCH_NAME = "${env.BRANCH_NAME ?: env.GIT_BRANCH ?: 'unknown'}"
@@ -147,10 +149,13 @@ pipeline {
                 sshagent(credentials: ['production-key']) {
                     script {
                         def ecrTag = "${env.BUILD_NUMBER}"
-                        def instances = [EC2_HOST, EC2_HOST_2]
+                        def instanceMap = [
+                            [host: EC2_HOST, privateIp: EC2_PRIVATE_IP_1],
+                            [host: EC2_HOST_2, privateIp: EC2_PRIVATE_IP_2]
+                        ]
                         
                         def getInstanceId = { privateIp ->
-                            sh(script: "docker run --rm amazon/aws-cli:2.15.57 ec2 describe-instances --region ${AWS_REGION} --filters 'Name=private-ip-address,Values=${privateIp}' 'Name=instance-state-name,Values=running' --query 'Reservations[0].Instances[0].InstanceId' --output text", returnStdout: true).trim()
+                            sh(script: "docker run --rm amazon/aws-cli:2.15.57 ec2 describe-instances --region ${AWS_REGION} --filters \"Name=private-ip-address,Values=${privateIp}\" \"Name=instance-state-name,Values=running\" --query 'Reservations[0].Instances[0].InstanceId' --output text", returnStdout: true).trim()
                         }
                         
                         def healthCheck = { host ->
@@ -158,12 +163,14 @@ pipeline {
                         }
                         
                         // down instances first based on health check
-                        def allInstances = instances.sort { healthCheck(it) ? 1 : 0 }
+                        def allInstances = instanceMap.sort { healthCheck(it.host) ? 1 : 0 }
                         
-                        for (def host in allInstances) {
+                        for (def instance in allInstances) {
+                            def host = instance.host
+                            def privateIp = instance.privateIp
                             def instanceId = null
                             try {
-                                instanceId = getInstanceId(host)
+                                instanceId = getInstanceId(privateIp)
                                 if (!instanceId || instanceId == "None") error("Could not find instance ID for ${host}")
                                 
                                 sh "docker run --rm amazon/aws-cli:2.15.57 elbv2 deregister-targets --region ${AWS_REGION} --target-group-arn ${ALB_TARGET_GROUP_ARN} --targets Id=${instanceId} || true"

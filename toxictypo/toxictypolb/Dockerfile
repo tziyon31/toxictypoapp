@@ -15,7 +15,7 @@ RUN mkdir -p /root/.m2 && \
 COPY pom.xml .
 COPY src ./src
 
-RUN mvn -U clean verify
+RUN mvn clean verify
 FROM eclipse-temurin:8-jre-alpine
 WORKDIR /app
 COPY --from=build /app/target/*.jar app.jar
