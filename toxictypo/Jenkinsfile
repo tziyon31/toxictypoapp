@@ -25,7 +25,7 @@ pipeline {
                 }
             }
             steps {
-                dir('toxictypo/toxictypoapp') {
+                dir('toxictypo/toxictypolb') {
                     script {
                         configFileProvider([
                             configFile(fileId: 'artifactory-maven-settings', variable: 'SETTINGS_FILE')
@@ -61,7 +61,7 @@ pipeline {
                 }
             }
             steps {
-                dir('toxictypo/toxictypoapp') {
+                dir('toxictypo/toxictypolb') {
                     script {
                         def netName = 'jenkins-docker_default'
                         def appContainer = "toxictypo-app-${env.BUILD_NUMBER}"
@@ -100,7 +100,7 @@ pipeline {
             }
             steps {
                 sshagent(credentials: ['production-key']) {
-                    dir('toxictypo/toxictypoapp') {
+                    dir('toxictypo/toxictypolb') {
                         withCredentials([
                             usernamePassword(
                                 credentialsId: 'artifactory-jenkins',
