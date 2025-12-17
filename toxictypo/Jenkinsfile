@@ -61,6 +61,8 @@ pipeline {
             steps {
                 dir('toxictypo/toxictypoapp') {
                     script {
+                        sh 'docker network create jenkins-docker_default || true'
+                        
                         def appImage = docker.image("${DOCKER_IMAGE}")
                         def testImage = docker.build("toxictypo-e2e:${env.BUILD_NUMBER}", "-f src/test/Dockerfile src/test")
 
