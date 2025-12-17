@@ -9,6 +9,11 @@ ENV ARTIFACTORY_PASSWORD=${ARTIFACTORY_PASSWORD}
 COPY settings.xml /root/.m2/settings.xml
 COPY pom.xml .
 COPY src ./src
+RUN echo "=== DEBUG: show settings.xml path ===" && \
+    ls -la /root/.m2 && \
+    echo "=== DEBUG: grep repo host BEFORE replace ===" && \
+    grep -nE "artifactory:8081|maven-virtual|mirror|url" /root/.m2/settings.xml || true
+
 RUN mvn clean verify
 FROM eclipse-temurin:8-jre-alpine
 WORKDIR /app
