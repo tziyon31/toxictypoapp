@@ -13,6 +13,11 @@ pipeline {
         MY_SLACK_CHANNEL = "#jenkins-tziyon"
         ARTIFACTORY_HOST = '15.206.176.155:8081'
         BRANCH_NAME = "${env.BRANCH_NAME ?: env.GIT_BRANCH ?: 'unknown'}"
+        AWS_REGION = 'ap-south-1'
+        AWS_ACCOUNT_ID = '936508713954'
+        ECR_REPO = 'toxic-typo'
+        ECR_REGISTRY = "${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
+        ECR_IMAGE = "${ECR_REGISTRY}/${ECR_REPO}"
     }
 
     stages {
@@ -106,65 +111,71 @@ pipeline {
             }
         }
 
+        stage('Push to AWS ECR') {
+            when {
+                branch 'main'
+            }
+            steps {
+                dir('toxictypo/toxictypolb') {
+                    script {
+                        def ecrTag = "${env.BUILD_NUMBER}"
+                        sh """
+                            set -euo pipefail
+                            echo "ECR tag will be: ${ecrTag}"
+
+                            # Login to ECR using Instance Role (no Jenkins creds needed)
+                            docker run --rm amazon/aws-cli:2.15.57 ecr get-login-password --region ${AWS_REGION} \\
+                              | docker login --username AWS --password-stdin ${ECR_REGISTRY}
+                            # Tag the image that was built in the Build stage
+                            docker tag ${DOCKER_IMAGE} ${ECR_IMAGE}:${ecrTag}
+                            # Push
+                            docker push ${ECR_IMAGE}:${ecrTag}
+                            echo "Pushed: ${ECR_IMAGE}:${ecrTag}"
+                        """
+                    }
+                }
+            }
+        }
+
         stage('Deploy to AWS EC2') {
             when {
                 branch 'main'
             }
             steps {
                 sshagent(credentials: ['production-key']) {
-                    dir('toxictypo/toxictypolb') {
-                        withCredentials([
-                            usernamePassword(
-                                credentialsId: 'artifactory-jenkins',
-                                usernameVariable: 'ARTIFACTORY_USERNAME',
-                                passwordVariable: 'ARTIFACTORY_PASSWORD'
-                            )
-                        ]) {
+                    script {
+                        def ecrTag = "${env.BUILD_NUMBER}"
+                        sh """
+                            ssh -o StrictHostKeyChecking=no ubuntu@${EC2_HOST} '
+                                set -e
 
-                            sh """
-                                ssh -o StrictHostKeyChecking=no ubuntu@${EC2_HOST} '
-                                    set -e
-                                    sudo rm -rf /tmp/toxictypo-deploy
-                                    sudo mkdir -p /tmp/toxictypo-deploy
-                                    sudo chown -R ubuntu:ubuntu /tmp/toxictypo-deploy
-                                '
-                                scp -o StrictHostKeyChecking=no Dockerfile ubuntu@${EC2_HOST}:/tmp/toxictypo-deploy/
-                                scp -o StrictHostKeyChecking=no settings.xml ubuntu@${EC2_HOST}:/tmp/toxictypo-deploy/
-                                scp -o StrictHostKeyChecking=no pom.xml ubuntu@${EC2_HOST}:/tmp/toxictypo-deploy/
-                                ssh -o StrictHostKeyChecking=no ubuntu@${EC2_HOST} 'rm -rf /tmp/toxictypo-deploy/src'
-                                scp -r -o StrictHostKeyChecking=no src ubuntu@${EC2_HOST}:/tmp/toxictypo-deploy/
-                            """
+                                docker stop toxictypoapp || true
+                                docker rm -f toxictypoapp || true
 
-                            sh """
-                                ssh -o StrictHostKeyChecking=no ubuntu@${EC2_HOST} '
-                                    set -e
-                                    cd /tmp/toxictypo-deploy
+                                # Login to ECR using Instance Role
+                                aws ecr get-login-password --region ${AWS_REGION} \\
+                                  | docker login --username AWS --password-stdin ${ECR_REGISTRY}
 
-                                    docker stop toxictypoapp || true
-                                    docker rm -f toxictypoapp || true
+                                # Pull the image from ECR
+                                docker pull ${ECR_IMAGE}:${ecrTag}
 
-                                    docker build -t toxictypoapp:${env.BUILD_NUMBER} \\
-                                        --build-arg ARTIFACTORY_USERNAME=${ARTIFACTORY_USERNAME} \\
-                                        --build-arg ARTIFACTORY_PASSWORD=${ARTIFACTORY_PASSWORD} \\
-                                        --build-arg ARTIFACTORY_HOST=${ARTIFACTORY_HOST} .
+                                # Run the container
+                                docker run -d --name toxictypoapp \\
+                                  -p 8083:8080 \\
+                                  ${ECR_IMAGE}:${ecrTag}
 
-                                    docker run -d --name toxictypoapp \\
-                                      -p 8083:8080 \\
-                                      toxictypoapp:${env.BUILD_NUMBER}
+                                sleep 12
 
-                                    sleep 12
+                                echo "=== docker ps ==="
+                                docker ps -a | grep toxictypoapp || true
 
-                                    echo "=== docker ps ==="
-                                    docker ps -a | grep toxictypoapp || true
+                                echo "=== docker logs ==="
+                                docker logs --tail 120 toxictypoapp || true
 
-                                    echo "=== docker logs ==="
-                                    docker logs --tail 120 toxictypoapp || true
-
-                                    echo "=== curl test ==="
-                                    curl -v --max-time 5 http://localhost:8083/api/suggest/test
-                                '
-                            """
-                        }
+                                echo "=== curl test ==="
+                                curl -v --max-time 5 http://localhost:8083/api/suggest/test
+                            '
+                        """
                     }
                 }
             }
