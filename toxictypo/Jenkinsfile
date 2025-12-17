@@ -95,58 +95,47 @@ pipeline {
             }
             steps {
                 sshagent(credentials: ['production-key']) {
-                    script {
-                        dir('toxictypo/toxictypoapp') {
-                            withCredentials([
-                                usernamePassword(
-                                    credentialsId: 'artifactory-jenkins',
-                                    usernameVariable: 'ARTIFACTORY_USERNAME',
-                                    passwordVariable: 'ARTIFACTORY_PASSWORD'
-                                )
-                            ]) {
-                                // Create deployment directory on EC2 and copy files
-                                sh """
-                                    ssh -o StrictHostKeyChecking=no ubuntu@${EC2_HOST} 'mkdir -p /tmp/toxictypo-deploy'
-                                    scp -o StrictHostKeyChecking=no Dockerfile ubuntu@${EC2_HOST}:/tmp/toxictypo-deploy/
-                                    scp -o StrictHostKeyChecking=no settings.xml ubuntu@${EC2_HOST}:/tmp/toxictypo-deploy/
-                                    scp -o StrictHostKeyChecking=no pom.xml ubuntu@${EC2_HOST}:/tmp/toxictypo-deploy/
-                                    scp -r -o StrictHostKeyChecking=no src ubuntu@${EC2_HOST}:/tmp/toxictypo-deploy/
-                                """
-                                
-                                // Deploy ב-EC2
-                                sh """
-                                    ssh -o StrictHostKeyChecking=no ubuntu@${EC2_HOST} '
-                                        # Create dedicated deployment directory
-                                        mkdir -p /tmp/toxictypo-deploy
-                                        cd /tmp/toxictypo-deploy
-                                        
-                                        # Stop existing container
-                                        docker stop toxictypoapp || true
-                                        docker rm toxictypoapp || true
-                                        
-                                        # Build new image with all required args
-                                        docker build -t toxictypoapp:latest \\
-                                            --build-arg ARTIFACTORY_USERNAME=${ARTIFACTORY_USERNAME} \\
-                                            --build-arg ARTIFACTORY_PASSWORD=${ARTIFACTORY_PASSWORD} \\
-                                            --build-arg ARTIFACTORY_HOST=${ARTIFACTORY_HOST} .
-                                        
-                                        # Run new container
-                                        docker run -d --name toxictypoapp -p 8080:8080 toxictypoapp:latest
-                                        
-                                        # Verify deployment
-                                        sleep 10
-                                        curl -f http://localhost:8080/api/suggest/test || exit 1
-                                    '
-                                """
-                            }
+                    dir('toxictypo/toxictypoapp') {
+                        withCredentials([
+                            usernamePassword(
+                                credentialsId: 'artifactory-jenkins',
+                                usernameVariable: 'ARTIFACTORY_USERNAME',
+                                passwordVariable: 'ARTIFACTORY_PASSWORD'
+                            )
+                        ]) {
+                            sh """
+                                ssh -o StrictHostKeyChecking=no ubuntu@${EC2_HOST} 'mkdir -p /tmp/toxictypo-deploy'
+                                scp -o StrictHostKeyChecking=no Dockerfile ubuntu@${EC2_HOST}:/tmp/toxictypo-deploy/
+                                scp -o StrictHostKeyChecking=no settings.xml ubuntu@${EC2_HOST}:/tmp/toxictypo-deploy/
+                                scp -o StrictHostKeyChecking=no pom.xml ubuntu@${EC2_HOST}:/tmp/toxictypo-deploy/
+                                scp -r -o StrictHostKeyChecking=no src ubuntu@${EC2_HOST}:/tmp/toxictypo-deploy/
+                            """
+
+                            sh """
+                                ssh -o StrictHostKeyChecking=no ubuntu@${EC2_HOST} '
+                                    set -e
+                                    mkdir -p /tmp/toxictypo-deploy
+                                    cd /tmp/toxictypo-deploy
+
+                                    docker stop toxictypoapp || true
+                                    docker rm toxictypoapp || true
+
+                                    docker build -t toxictypoapp:latest \\
+                                        --build-arg ARTIFACTORY_USERNAME=${ARTIFACTORY_USERNAME} \\
+                                        --build-arg ARTIFACTORY_PASSWORD=${ARTIFACTORY_PASSWORD} \\
+                                        --build-arg ARTIFACTORY_HOST=${ARTIFACTORY_HOST} .
+
+                                    docker run -d --name toxictypoapp -p 8083:8080 toxictypoapp:latest
+
+                                    sleep 10
+                                    curl -f http://localhost:8083/api/suggest/test
+                                '
+                            """
                         }
                     }
                 }
             }
         }
-    }
-    
-    post {
         always {
             cleanWs()
         }
