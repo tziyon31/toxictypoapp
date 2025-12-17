@@ -1,12 +1,12 @@
 pipeline {
     agent any
-    
+
     options {
         timestamps()
         timeout(time: 15, unit: 'MINUTES')
         buildDiscarder(logRotator(daysToKeepStr: '2'))
     }
-    
+
     environment {
         DOCKER_IMAGE = "toxictypoapp:${env.BUILD_NUMBER}"
         EC2_HOST = '10.0.4.54'
@@ -16,6 +16,7 @@ pipeline {
     }
 
     stages {
+
         stage('Build') {
             when {
                 anyOf {
@@ -26,11 +27,15 @@ pipeline {
             steps {
                 dir('toxictypo/toxictypoapp') {
                     script {
-                       
-                        configFileProvider([configFile(fileId: 'artifactory-maven-settings', variable: 'SETTINGS_FILE')]) {
+                        configFileProvider([
+                            configFile(
+                                fileId: 'artifactory-maven-settings',
+                                variable: 'SETTINGS_FILE'
+                            )
+                        ]) {
                             sh 'cp ${SETTINGS_FILE} settings.xml'
                         }
-                        // Build Docker image עם credentials
+
                         withCredentials([
                             usernamePassword(
                                 credentialsId: 'artifactory-jenkins',
@@ -40,15 +45,16 @@ pipeline {
                         ]) {
                             docker.build(
                                 "${DOCKER_IMAGE}",
-                                "--build-arg ARTIFACTORY_USERNAME=${env.ARTIFACTORY_USERNAME} " +
-                                "--build-arg ARTIFACTORY_PASSWORD=${env.ARTIFACTORY_PASSWORD} " +
-                                "--build-arg ARTIFACTORY_HOST=${env.ARTIFACTORY_HOST} ."
+                                "--build-arg ARTIFACTORY_USERNAME=${ARTIFACTORY_USERNAME} " +
+                                "--build-arg ARTIFACTORY_PASSWORD=${ARTIFACTORY_PASSWORD} " +
+                                "--build-arg ARTIFACTORY_HOST=${ARTIFACTORY_HOST} ."
                             )
                         }
                     }
                 }
             }
         }
+
         stage('E2E Tests') {
             when {
                 anyOf {
@@ -89,6 +95,7 @@ pipeline {
                 }
             }
         }
+
         stage('Deploy to AWS EC2') {
             when {
                 branch 'main'
@@ -103,6 +110,7 @@ pipeline {
                                 passwordVariable: 'ARTIFACTORY_PASSWORD'
                             )
                         ]) {
+
                             sh """
                                 ssh -o StrictHostKeyChecking=no ubuntu@${EC2_HOST} 'mkdir -p /tmp/toxictypo-deploy'
                                 scp -o StrictHostKeyChecking=no Dockerfile ubuntu@${EC2_HOST}:/tmp/toxictypo-deploy/
@@ -114,7 +122,6 @@ pipeline {
                             sh """
                                 ssh -o StrictHostKeyChecking=no ubuntu@${EC2_HOST} '
                                     set -e
-                                    mkdir -p /tmp/toxictypo-deploy
                                     cd /tmp/toxictypo-deploy
 
                                     docker stop toxictypoapp || true
@@ -127,8 +134,23 @@ pipeline {
 
                                     docker run -d --name toxictypoapp -p 8083:8080 toxictypoapp:latest
 
-                                    sleep 10
-                                    curl -f http://localhost:8083/api/suggest/test
+                                    echo "=== docker ps ==="
+                                    docker ps -a | grep toxictypoapp || true
+
+                                    echo "=== docker logs ==="
+                                    docker logs --tail 100 toxictypoapp || true
+
+                                    echo "=== listening ports ==="
+                                    docker exec toxictypoapp sh -c "ss -ltnp || netstat -tlnp || true"
+
+                                    for i in {1..15}; do
+                                        curl -fsS http://localhost:8083/api/suggest/test && exit 0
+                                        echo "waiting for app... $i"
+                                        sleep 2
+                                    done
+
+                                    echo "DEPLOY FAILED"
+                                    exit 1
                                 '
                             """
                         }
@@ -137,43 +159,26 @@ pipeline {
             }
         }
     }
-    
+
     post {
         always {
             cleanWs()
         }
+
         failure {
-            script {
-                def triggerType = env.CAUSE ?: "Manual"
-                def deployMessage = (env.BRANCH_NAME == 'main')
-                    ? "\n🔗 Build URL: ${env.BUILD_URL}" 
-                    : "\n📋 Feature branch validation failed\n🔗 Build URL: ${env.BUILD_URL}"
-                slackSend(
-                    channel: env.MY_SLACK_CHANNEL,
-                    color: 'danger',
-                    message: "❌ BUILD FAILED: Job '${env.JOB_NAME}' Build #${env.BUILD_NUMBER}\n🌿 Branch: ${BRANCH_NAME}\n🔔 Trigger: ${triggerType}${deployMessage}"
-                )
-            }
-            echo "Pipeline failed!"
+            slackSend(
+                channel: env.MY_SLACK_CHANNEL,
+                color: 'danger',
+                message: "❌ BUILD FAILED: ${env.JOB_NAME} #${env.BUILD_NUMBER}\n🌿 Branch: ${BRANCH_NAME}\n🔗 ${env.BUILD_URL}"
+            )
         }
+
         success {
-            script {
-                def triggerType = env.CAUSE ?: "Manual"
-                def deployMessage = (env.BRANCH_NAME == 'main')
-                    ? "\n🚀 Application deployed to ${EC2_HOST}:8080\n🔗 Build URL: ${env.BUILD_URL}"
-                    : "\n✅ Feature branch validation passed\n🔗 Build URL: ${env.BUILD_URL}"
-                slackSend(
-                    channel: env.MY_SLACK_CHANNEL,
-                    color: 'good',
-                    message: "✅ BUILD SUCCESS: Job '${env.JOB_NAME}' Build #${env.BUILD_NUMBER}\n🌿 Branch: ${BRANCH_NAME}\n🔔 Trigger: ${triggerType}${deployMessage}"
-                )
-                if (env.BRANCH_NAME == 'main') {
-                    echo "Pipeline succeeded! Application deployed to ${EC2_HOST}:8080"
-                } else {
-                    echo "Pipeline succeeded! Feature branch validation passed."
-                }
-            }
+            slackSend(
+                channel: env.MY_SLACK_CHANNEL,
+                color: 'good',
+                message: "✅ BUILD SUCCESS: ${env.JOB_NAME} #${env.BUILD_NUMBER}\n🚀 Deployed to ${EC2_HOST}:8083\n🔗 ${env.BUILD_URL}"
+            )
         }
     }
 }
-
