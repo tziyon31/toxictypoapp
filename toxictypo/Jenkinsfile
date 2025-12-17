@@ -51,64 +51,76 @@ pipeline {
             }
         }
 
-      stage('E2E Tests') {
-          when {
-              anyOf {
-                  branch 'main'
-                  expression { env.BRANCH_NAME?.startsWith('feature/') }
-              }
-          }
-          steps {
-              dir('toxictypo/toxictypoapp') {
-                  script {
-                      def appImage = docker.image("${DOCKER_IMAGE}")
+        stage('E2E Tests') {
+            when {
+                anyOf {
+                    branch 'main'
+                    expression { env.BRANCH_NAME?.startsWith('feature/') }
+                }
+            }
+            steps {
+                dir('toxictypo/toxictypoapp') {
+                    script {
+                        def appImage = docker.image("${DOCKER_IMAGE}")
 
-                      appImage.withRun("-p 8083:8080") { appContainer ->
-                          // Wait for app readiness (fail if not ready)
-                          def readyStatus = sh(
-                              script: '''
-                                  set -e
-                                  for i in {1..30}; do
-                                      if curl -fsS http://localhost:8083/api/suggest/test > /dev/null 2>&1; then
-                                          echo "App is ready!"
-                                          exit 0
-                                      fi
-                                      sleep 1
+                        appImage.withRun("-p 8083:8080 --name toxictypoapp-e2e-${env.BUILD_NUMBER}") { container ->
+                            try {
+                                // Wait for app readiness (retry loop)
+                                sh '''
+                                  echo "Waiting for app to become ready on http://localhost:8083 ..."
+                                  ready=0
+                                  for i in $(seq 1 30); do
+                                    if curl -fsS http://localhost:8083/api/suggest/test >/dev/null 2>&1; then
+                                      echo "App is ready (attempt $i)!"
+                                      ready=1
+                                      break
+                                    fi
+                                    echo "Not ready yet (attempt $i) - showing last logs:"
+                                    docker logs --tail 40 '"${container.id}"' || true
+                                    sleep 1
                                   done
-                                  echo "App did not become ready in time"
-                                  exit 1
-                              ''',
-                              returnStatus: true
-                          )
-                          if (readyStatus != 0) {
-                              sh "docker logs ${appContainer.id} || true"
-                              error("E2E aborted: app not ready")
-                          }
 
-                          def testImage = docker.build("toxictypo-e2e", "-f src/test/Dockerfile src/test")
+                                  if [ "$ready" -ne 1 ]; then
+                                    echo "App did not become ready in time."
+                                    exit 1
+                                  fi
+                                '''
 
-                          def testContainer
-                          testImage.withRun("--network container:${appContainer.id}") { c ->
-                              testContainer = c
+                                // Build E2E test image
+                                def testImage = docker.build("toxictypo-e2e:${env.BUILD_NUMBER}", "-f src/test/Dockerfile src/test")
 
-                              // Wait for the E2E container specifically and capture exit code
-                              int e2eExit = sh(
-                                  script: "docker wait ${testContainer.id}",
-                                  returnStatus: true
-                              )
+                                // Run E2E container in the same network namespace as the app container
+                                def testContainerId = sh(
+                                    script: "docker run -d --network container:${container.id} toxictypo-e2e:${env.BUILD_NUMBER}",
+                                    returnStdout: true
+                                ).trim()
 
-                              // Always show test logs (useful even on success)
-                              sh "docker logs ${testContainer.id} || true"
+                                try {
+                                    // Wait for tests to finish and FAIL the stage if exit code != 0
+                                    int exitCode = sh(
+                                        script: "docker wait ${testContainerId}",
+                                        returnStdout: true
+                                    ).trim().toInteger()
 
-                              if (e2eExit != 0) {
-                                  error("E2E failed with exit code: ${e2eExit}")
-                              }
-                          }
-                      }
-                  }
-              }
-          }
-      }
+                                    sh "docker logs ${testContainerId} || true"
+
+                                    if (exitCode != 0) {
+                                        error("E2E failed: test container exit code = ${exitCode}")
+                                    } else {
+                                        echo "E2E passed."
+                                    }
+                                } finally {
+                                    sh "docker rm -f --volumes ${testContainerId} || true"
+                                }
+                            } finally {
+                                // Always show app logs on teardown for debugging
+                                sh "docker logs ${container.id} || true"
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
         stage('Deploy to AWS EC2') {
             when {
