@@ -150,7 +150,7 @@ pipeline {
                         def instances = [EC2_HOST, EC2_HOST_2]
                         
                         def getInstanceId = { privateIp ->
-                            sh(script: "aws ec2 describe-instances --region ${AWS_REGION} --filters 'Name=private-ip-address,Values=${privateIp}' 'Name=instance-state-name,Values=running' --query 'Reservations[0].Instances[0].InstanceId' --output text", returnStdout: true).trim()
+                            sh(script: "docker run --rm amazon/aws-cli:2.15.57 ec2 describe-instances --region ${AWS_REGION} --filters 'Name=private-ip-address,Values=${privateIp}' 'Name=instance-state-name,Values=running' --query 'Reservations[0].Instances[0].InstanceId' --output text", returnStdout: true).trim()
                         }
                         
                         def healthCheck = { host ->
@@ -166,7 +166,7 @@ pipeline {
                                 instanceId = getInstanceId(host)
                                 if (!instanceId || instanceId == "None") error("Could not find instance ID for ${host}")
                                 
-                                sh "aws elbv2 deregister-targets --region ${AWS_REGION} --target-group-arn ${ALB_TARGET_GROUP_ARN} --targets Id=${instanceId} || true"
+                                sh "docker run --rm amazon/aws-cli:2.15.57 elbv2 deregister-targets --region ${AWS_REGION} --target-group-arn ${ALB_TARGET_GROUP_ARN} --targets Id=${instanceId} || true"
                                 sh "sleep 30"
                                 
                                 sh """
@@ -183,18 +183,18 @@ pipeline {
                                 for (int i = 0; i < 3 && !healthCheck(host); i++) sh "sleep 5"
                                 if (!healthCheck(host)) error("Health check failed on ${host}")
                                 
-                                sh "aws elbv2 register-targets --region ${AWS_REGION} --target-group-arn ${ALB_TARGET_GROUP_ARN} --targets Id=${instanceId}"
+                                sh "docker run --rm amazon/aws-cli:2.15.57 elbv2 register-targets --region ${AWS_REGION} --target-group-arn ${ALB_TARGET_GROUP_ARN} --targets Id=${instanceId}"
                                 
                                 for (int i = 0; i < 12; i++) {
                                     sh "sleep 1"
-                                    def status = sh(script: "aws elbv2 describe-target-health --region ${AWS_REGION} --target-group-arn ${ALB_TARGET_GROUP_ARN} --targets Id=${instanceId} --query 'TargetHealthDescriptions[0].TargetHealth.State' --output text", returnStdout: true).trim()
+                                    def status = sh(script: "docker run --rm amazon/aws-cli:2.15.57 elbv2 describe-target-health --region ${AWS_REGION} --target-group-arn ${ALB_TARGET_GROUP_ARN} --targets Id=${instanceId} --query 'TargetHealthDescriptions[0].TargetHealth.State' --output text", returnStdout: true).trim()
                                     if (status == "healthy") break
                                     if (status == "unhealthy" && i >= 2) error("ALB health check failed for ${instanceId}")
                                 }
                                 
                             } catch (Exception e) {
                                 if (instanceId && instanceId != "None") {
-                                    sh "aws elbv2 register-targets --region ${AWS_REGION} --target-group-arn ${ALB_TARGET_GROUP_ARN} --targets Id=${instanceId} || true"
+                                    sh "docker run --rm amazon/aws-cli:2.15.57 elbv2 register-targets --region ${AWS_REGION} --target-group-arn ${ALB_TARGET_GROUP_ARN} --targets Id=${instanceId} || true"
                                 }
                                 error("Deployment failed for ${host}: ${e.getMessage()}")
                             }
