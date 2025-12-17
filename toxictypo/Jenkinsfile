@@ -122,10 +122,16 @@ pipeline {
                         ]) {
 
                             sh """
-                                ssh -o StrictHostKeyChecking=no ubuntu@${EC2_HOST} 'mkdir -p /tmp/toxictypo-deploy'
+                                ssh -o StrictHostKeyChecking=no ubuntu@${EC2_HOST} '
+                                    set -e
+                                    sudo rm -rf /tmp/toxictypo-deploy
+                                    sudo mkdir -p /tmp/toxictypo-deploy
+                                    sudo chown -R ubuntu:ubuntu /tmp/toxictypo-deploy
+                                '
                                 scp -o StrictHostKeyChecking=no Dockerfile ubuntu@${EC2_HOST}:/tmp/toxictypo-deploy/
                                 scp -o StrictHostKeyChecking=no settings.xml ubuntu@${EC2_HOST}:/tmp/toxictypo-deploy/
                                 scp -o StrictHostKeyChecking=no pom.xml ubuntu@${EC2_HOST}:/tmp/toxictypo-deploy/
+                                ssh -o StrictHostKeyChecking=no ubuntu@${EC2_HOST} 'rm -rf /tmp/toxictypo-deploy/src'
                                 scp -r -o StrictHostKeyChecking=no src ubuntu@${EC2_HOST}:/tmp/toxictypo-deploy/
                             """
 
