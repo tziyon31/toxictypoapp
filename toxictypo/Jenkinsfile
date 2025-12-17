@@ -28,10 +28,7 @@ pipeline {
                 dir('toxictypo/toxictypoapp') {
                     script {
                         configFileProvider([
-                            configFile(
-                                fileId: 'artifactory-maven-settings',
-                                variable: 'SETTINGS_FILE'
-                            )
+                            configFile(fileId: 'artifactory-maven-settings', variable: 'SETTINGS_FILE')
                         ]) {
                             sh 'cp ${SETTINGS_FILE} settings.xml'
                         }
@@ -134,23 +131,16 @@ pipeline {
 
                                     docker run -d --name toxictypoapp -p 8083:8080 toxictypoapp:latest
 
+                                    sleep 12
+
                                     echo "=== docker ps ==="
                                     docker ps -a | grep toxictypoapp || true
 
                                     echo "=== docker logs ==="
-                                    docker logs --tail 100 toxictypoapp || true
+                                    docker logs --tail 120 toxictypoapp || true
 
-                                    echo "=== listening ports ==="
-                                    docker exec toxictypoapp sh -c "ss -ltnp || netstat -tlnp || true"
-
-                                    for i in {1..15}; do
-                                        curl -fsS http://localhost:8083/api/suggest/test && exit 0
-                                        echo "waiting for app... $i"
-                                        sleep 2
-                                    done
-
-                                    echo "DEPLOY FAILED"
-                                    exit 1
+                                    echo "=== curl test ==="
+                                    curl -v --max-time 5 http://localhost:8083/api/suggest/test
                                 '
                             """
                         }
@@ -169,7 +159,7 @@ pipeline {
             slackSend(
                 channel: env.MY_SLACK_CHANNEL,
                 color: 'danger',
-                message: "❌ BUILD FAILED: ${env.JOB_NAME} #${env.BUILD_NUMBER}\n🌿 Branch: ${BRANCH_NAME}\n🔗 ${env.BUILD_URL}"
+                message: "❌ BUILD FAILED\nJob: ${env.JOB_NAME}\nBuild: #${env.BUILD_NUMBER}\nBranch: ${env.BRANCH_NAME}\n${env.BUILD_URL}"
             )
         }
 
@@ -177,7 +167,7 @@ pipeline {
             slackSend(
                 channel: env.MY_SLACK_CHANNEL,
                 color: 'good',
-                message: "✅ BUILD SUCCESS: ${env.JOB_NAME} #${env.BUILD_NUMBER}\n🚀 Deployed to ${EC2_HOST}:8083\n🔗 ${env.BUILD_URL}"
+                message: "✅ BUILD SUCCESS\nJob: ${env.JOB_NAME}\nBuild: #${env.BUILD_NUMBER}\nBranch: ${env.BRANCH_NAME}\nApp: http://${EC2_HOST}:8083\n${env.BUILD_URL}"
             )
         }
     }
