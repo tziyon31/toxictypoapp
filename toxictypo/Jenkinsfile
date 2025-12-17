@@ -50,40 +50,66 @@ pipeline {
                 }
             }
         }
-        
-        stage('E2E Tests') {
-            when {
-                anyOf {
-                    branch 'main'
-                    expression { env.BRANCH_NAME?.startsWith('feature/') }
-                }
-            }
-            steps {
-                dir('toxictypo/toxictypoapp') {
-                    script {
-                        def appImage = docker.image("${DOCKER_IMAGE}")
-                        
-                        appImage.withRun("-p 8083:8080") { container ->
-                            sh '''
-                                for i in {1..30}; do
-                                    if curl -f http://localhost:8083/api/suggest/test > /dev/null 2>&1; then
-                                        echo "App is ready!"
-                                        break
-                                    fi
-                                    sleep 1
-                                done
-                            '''
-                            
-                            def testImage = docker.build("toxictypo-e2e", "-f src/test/Dockerfile src/test")
-                            testImage.withRun("--network container:${container.id}") {
-                                sh 'docker wait $(docker ps -lq)'
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        
+
+      stage('E2E Tests') {
+          when {
+              anyOf {
+                  branch 'main'
+                  expression { env.BRANCH_NAME?.startsWith('feature/') }
+              }
+          }
+          steps {
+              dir('toxictypo/toxictypoapp') {
+                  script {
+                      def appImage = docker.image("${DOCKER_IMAGE}")
+
+                      appImage.withRun("-p 8083:8080") { appContainer ->
+                          // Wait for app readiness (fail if not ready)
+                          def readyStatus = sh(
+                              script: '''
+                                  set -e
+                                  for i in {1..30}; do
+                                      if curl -fsS http://localhost:8083/api/suggest/test > /dev/null 2>&1; then
+                                          echo "App is ready!"
+                                          exit 0
+                                      fi
+                                      sleep 1
+                                  done
+                                  echo "App did not become ready in time"
+                                  exit 1
+                              ''',
+                              returnStatus: true
+                          )
+                          if (readyStatus != 0) {
+                              sh "docker logs ${appContainer.id} || true"
+                              error("E2E aborted: app not ready")
+                          }
+
+                          def testImage = docker.build("toxictypo-e2e", "-f src/test/Dockerfile src/test")
+
+                          def testContainer
+                          testImage.withRun("--network container:${appContainer.id}") { c ->
+                              testContainer = c
+
+                              // Wait for the E2E container specifically and capture exit code
+                              int e2eExit = sh(
+                                  script: "docker wait ${testContainer.id}",
+                                  returnStatus: true
+                              )
+
+                              // Always show test logs (useful even on success)
+                              sh "docker logs ${testContainer.id} || true"
+
+                              if (e2eExit != 0) {
+                                  error("E2E failed with exit code: ${e2eExit}")
+                              }
+                          }
+                      }
+                  }
+              }
+          }
+      }
+
         stage('Deploy to AWS EC2') {
             when {
                 branch 'main'
