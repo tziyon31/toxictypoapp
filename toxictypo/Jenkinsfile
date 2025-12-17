@@ -14,7 +14,7 @@ pipeline {
         ARTIFACTORY_HOST = '15.206.176.155:8081'
         BRANCH_NAME = "${env.BRANCH_NAME ?: env.GIT_BRANCH ?: 'unknown'}"
     }
-    
+
     stages {
         stage('Build') {
             when {
@@ -30,7 +30,6 @@ pipeline {
                         configFileProvider([configFile(fileId: 'artifactory-maven-settings', variable: 'SETTINGS_FILE')]) {
                             sh 'cp ${SETTINGS_FILE} settings.xml'
                         }
-                        
                         // Build Docker image עם credentials
                         withCredentials([
                             usernamePassword(
@@ -64,7 +63,6 @@ pipeline {
                         def netName = 'jenkins-docker_default'
                         def appContainer = "toxictypo-app-${env.BUILD_NUMBER}"
 
-                        // Ensure the shared network exists and we won't collide on container name
                         sh "docker network create ${netName} || true"
                         sh "docker rm -f ${appContainer} || true"
 
@@ -75,6 +73,9 @@ pipeline {
                         )
 
                         appImage.withRun("--name ${appContainer} --network ${netName}") {
+                            // Wait a bit for the app to start
+                            sh "sleep 8"
+
                             testImage.inside("--network ${netName}") {
                                 parallel(
                                     "Sanity Tests": {
@@ -90,6 +91,8 @@ pipeline {
                 }
             }
         }
+    }
+
 
         stage('Deploy to AWS EC2') {
             when {
