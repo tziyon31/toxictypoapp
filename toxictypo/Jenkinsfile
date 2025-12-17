@@ -49,45 +49,46 @@ pipeline {
                 }
             }
         }
-stage('E2E Tests') {
-    when {
-        anyOf {
-            branch 'main'
-            expression { env.BRANCH_NAME?.startsWith('feature/') }
-        }
-    }
-    steps {
-        script {
-            testImage.inside("--network jenkins-docker_default") {
+        stage('E2E Tests') {
+            when {
+                anyOf {
+                    branch 'main'
+                    expression { env.BRANCH_NAME?.startsWith('feature/') }
+                }
+            }
+            steps {
+                dir('toxictypo/toxictypoapp') {
+                    script {
+                        def netName = 'jenkins-docker_default'
+                        def appContainer = "toxictypo-app-${env.BUILD_NUMBER}"
 
-                // מינימום הגנה - שלא נריץ טסטים כשאין אפליקציה / DNS לא נפתר
-                sh '''
-                    echo "Checking app reachability..."
-                    for i in $(seq 1 30); do
-                        if curl -fsS http://toxictypo-app:8080/api/suggest/test >/dev/null; then
-                            echo "App is reachable!"
-                            exit 0
-                        fi
-                        sleep 1
-                    done
-                    echo "App not reachable via toxictypo-app:8080"
-                    exit 1
-                '''
+                        sh "docker network create ${netName} || true"
+                        sh "docker rm -f ${appContainer} || true"
 
-                parallel(
-                    "Sanity Tests": {
-                        sh 'cd /tests && python e2e_test.py toxictypo-app:8080 sanity 0'
-                    },
-                    "E2E Tests": {
-                        sh 'cd /tests && python e2e_test.py toxictypo-app:8080 e2e 0'
+                        def appImage = docker.image("${DOCKER_IMAGE}")
+                        def testImage = docker.build(
+                            "toxictypo-e2e:${env.BUILD_NUMBER}",
+                            "-f src/test/Dockerfile src/test"
+                        )
+
+                        appImage.withRun("--name ${appContainer} --network ${netName}") {
+                            sh "sleep 10"
+
+                            testImage.inside("--network ${netName}") {
+                                parallel(
+                                    "Sanity Tests": {
+                                        sh "cd /tests && python e2e_test.py ${appContainer}:8080 sanity 0"
+                                    },
+                                    "E2E Tests": {
+                                        sh "cd /tests && python e2e_test.py ${appContainer}:8080 e2e 0"
+                                    }
+                                )
+                            }
+                        }
                     }
-                )
+                }
             }
         }
-    }
-}
-
-
         stage('Deploy to AWS EC2') {
             when {
                 branch 'main'
