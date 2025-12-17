@@ -17,6 +17,18 @@ pipeline {
 
     stages {
 
+        stage('Debug') {
+            steps {
+                sh '''
+                    pwd
+                    ls -la
+                    git rev-parse HEAD
+                    git log -1 --oneline
+                    find . -type f -name "NameAPI.java" -o -name "NameAPI.class" | head -n 50
+                '''
+            }
+        }
+
         stage('Build') {
             when {
                 anyOf {
