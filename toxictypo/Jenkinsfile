@@ -42,6 +42,7 @@ pipeline {
                         ]) {
                             docker.build(
                                 "${DOCKER_IMAGE}",
+                                "--no-cache " +
                                 "--build-arg ARTIFACTORY_USERNAME=${ARTIFACTORY_USERNAME} " +
                                 "--build-arg ARTIFACTORY_PASSWORD=${ARTIFACTORY_PASSWORD} " +
                                 "--build-arg ARTIFACTORY_HOST=${ARTIFACTORY_HOST} ."
