@@ -61,19 +61,27 @@ pipeline {
             steps {
                 dir('toxictypo/toxictypoapp') {
                     script {
-                        sh 'docker network create jenkins-docker_default || true'
-                        
-                        def appImage = docker.image("${DOCKER_IMAGE}")
-                        def testImage = docker.build("toxictypo-e2e:${env.BUILD_NUMBER}", "-f src/test/Dockerfile src/test")
+                        def netName = 'jenkins-docker_default'
+                        def appContainer = "toxictypo-app-${env.BUILD_NUMBER}"
 
-                        appImage.withRun("--name toxictypo-app --network jenkins-docker_default") {
-                            testImage.inside("--network jenkins-docker_default") {
+                        // Ensure the shared network exists and we won't collide on container name
+                        sh "docker network create ${netName} || true"
+                        sh "docker rm -f ${appContainer} || true"
+
+                        def appImage = docker.image("${DOCKER_IMAGE}")
+                        def testImage = docker.build(
+                            "toxictypo-e2e:${env.BUILD_NUMBER}",
+                            "-f src/test/Dockerfile src/test"
+                        )
+
+                        appImage.withRun("--name ${appContainer} --network ${netName}") {
+                            testImage.inside("--network ${netName}") {
                                 parallel(
                                     "Sanity Tests": {
-                                        sh 'cd /tests && python e2e_test.py toxictypo-app:8080 sanity 0'
+                                        sh "cd /tests && python e2e_test.py ${appContainer}:8080 sanity 0"
                                     },
                                     "E2E Tests": {
-                                        sh 'cd /tests && python e2e_test.py toxictypo-app:8080 e2e 0'
+                                        sh "cd /tests && python e2e_test.py ${appContainer}:8080 e2e 0"
                                     }
                                 )
                             }
