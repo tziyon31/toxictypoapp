@@ -11,8 +11,6 @@ pipeline {
         DOCKER_IMAGE = "toxictypoapp:${env.BUILD_NUMBER}"
         EC2_HOST = '10.0.4.54'
         EC2_HOST_2 = '10.0.9.208'
-        EC2_PRIVATE_IP_1 = '10.0.9.208'
-        EC2_PRIVATE_IP_2 = '10.0.4.54'
         MY_SLACK_CHANNEL = "#jenkins-tziyon"
         ARTIFACTORY_HOST = '15.206.176.155:8081'
         BRANCH_NAME = "${env.BRANCH_NAME ?: env.GIT_BRANCH ?: 'unknown'}"
@@ -150,34 +148,44 @@ pipeline {
                     script {
                         def ecrTag = "${env.BUILD_NUMBER}"
                         def instanceMap = [
-                            [host: EC2_HOST, privateIp: EC2_PRIVATE_IP_1],
-                            [host: EC2_HOST_2, privateIp: EC2_PRIVATE_IP_2]
+                            [privateIp: EC2_HOST],
+                            [privateIp: EC2_HOST_2]
                         ]
                         
                         def getInstanceId = { privateIp ->
                             sh(script: "docker run --rm amazon/aws-cli:2.15.57 ec2 describe-instances --region ${AWS_REGION} --filters \"Name=private-ip-address,Values=${privateIp}\" \"Name=instance-state-name,Values=running\" --query 'Reservations[0].Instances[0].InstanceId' --output text", returnStdout: true).trim()
                         }
                         
-                        def healthCheck = { host ->
-                            sh(script: "ssh -o StrictHostKeyChecking=no ubuntu@${host} 'curl -f -s -o /dev/null -w \"%{http_code}\" --max-time 5 http://localhost:8080/ || echo \"000\"'", returnStdout: true).trim() == "200"
+                        def healthCheck = { privateIp ->
+                            sh(script: "ssh -o StrictHostKeyChecking=no ubuntu@${privateIp} 'curl -f -s -o /dev/null -w \"%{http_code}\" --max-time 5 http://localhost:8080/ || echo \"000\"'", returnStdout: true).trim() == "200"
                         }
                         
                         // down instances first based on health check
-                        def allInstances = instanceMap.sort { healthCheck(it.host) ? 1 : 0 }
+                        def unhealthy = []
+                        def healthy = []
                         
-                        for (def instance in allInstances) {
-                            def host = instance.host
-                            def privateIp = instance.privateIp
+                        for (inst in instanceMap) {
+                            if (healthCheck(inst.privateIp)) {
+                                healthy << inst
+                            } else {
+                                unhealthy << inst
+                            }
+                        }
+                        
+                        def allInstances = unhealthy + healthy
+                        
+                        for (inst in allInstances) {
+                            def privateIp = inst.privateIp
                             def instanceId = null
                             try {
                                 instanceId = getInstanceId(privateIp)
-                                if (!instanceId || instanceId == "None") error("Could not find instance ID for ${host}")
+                                if (!instanceId || instanceId == "None") error("Could not find instance ID for ${privateIp}")
                                 
                                 sh "docker run --rm amazon/aws-cli:2.15.57 elbv2 deregister-targets --region ${AWS_REGION} --target-group-arn ${ALB_TARGET_GROUP_ARN} --targets Id=${instanceId} || true"
                                 sh "sleep 30"
                                 
                                 sh """
-                                    ssh -o StrictHostKeyChecking=no ubuntu@${host} '
+                                    ssh -o StrictHostKeyChecking=no ubuntu@${privateIp} '
                                         docker stop toxictypoapp || true
                                         docker rm -f toxictypoapp || true
                                         aws ecr get-login-password --region ${AWS_REGION} | docker login --username AWS --password-stdin ${ECR_REGISTRY}
@@ -187,8 +195,8 @@ pipeline {
                                     '
                                 """
                                 
-                                for (int i = 0; i < 3 && !healthCheck(host); i++) sh "sleep 5"
-                                if (!healthCheck(host)) error("Health check failed on ${host}")
+                                for (int i = 0; i < 3 && !healthCheck(privateIp); i++) sh "sleep 5"
+                                if (!healthCheck(privateIp)) error("Health check failed on ${privateIp}")
                                 
                                 sh "docker run --rm amazon/aws-cli:2.15.57 elbv2 register-targets --region ${AWS_REGION} --target-group-arn ${ALB_TARGET_GROUP_ARN} --targets Id=${instanceId}"
                                 
@@ -203,7 +211,7 @@ pipeline {
                                 if (instanceId && instanceId != "None") {
                                     sh "docker run --rm amazon/aws-cli:2.15.57 elbv2 register-targets --region ${AWS_REGION} --target-group-arn ${ALB_TARGET_GROUP_ARN} --targets Id=${instanceId} || true"
                                 }
-                                error("Deployment failed for ${host}: ${e.getMessage()}")
+                                error("Deployment failed for ${privateIp}: ${e.getMessage()}")
                             }
                         }
                     }
