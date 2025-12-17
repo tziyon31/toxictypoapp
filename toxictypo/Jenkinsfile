@@ -135,14 +135,16 @@ pipeline {
                                     cd /tmp/toxictypo-deploy
 
                                     docker stop toxictypoapp || true
-                                    docker rm toxictypoapp || true
+                                    docker rm -f toxictypoapp || true
 
-                                    docker build -t toxictypoapp:latest \\
+                                    docker build -t toxictypoapp:${env.BUILD_NUMBER} \\
                                         --build-arg ARTIFACTORY_USERNAME=${ARTIFACTORY_USERNAME} \\
                                         --build-arg ARTIFACTORY_PASSWORD=${ARTIFACTORY_PASSWORD} \\
                                         --build-arg ARTIFACTORY_HOST=${ARTIFACTORY_HOST} .
 
-                                    docker run -d --name toxictypoapp -p 8083:8080 toxictypoapp:latest
+                                    docker run -d --name toxictypoapp \\
+                                      --network jenkins-docker_default \\
+                                      toxictypoapp:${env.BUILD_NUMBER}
 
                                     sleep 12
 
