@@ -1,20 +1,14 @@
-FROM maven:3.6.3-jdk-8 AS build
+FROM maven:3.9.6-eclipse-temurin-8 AS build
 WORKDIR /app
-
+ARG ARTIFACTORY_HOST
 ARG ARTIFACTORY_USERNAME
 ARG ARTIFACTORY_PASSWORD
-ARG ARTIFACTORY_HOST
-
-COPY settings.xml .
-RUN mkdir -p /root/.m2 && \
-    sed -i "s/artifactory:8081/${ARTIFACTORY_HOST}/g" settings.xml && \
-    sed -i "s/\${env.ARTIFACTORY_USERNAME}/$ARTIFACTORY_USERNAME/g" settings.xml && \
-    sed -i "s/\${env.ARTIFACTORY_PASSWORD}/$ARTIFACTORY_PASSWORD/g" settings.xml && \
-    mv settings.xml /root/.m2/settings.xml
-
+ENV ARTIFACTORY_HOST=${ARTIFACTORY_HOST}
+ENV ARTIFACTORY_USERNAME=${ARTIFACTORY_USERNAME}
+ENV ARTIFACTORY_PASSWORD=${ARTIFACTORY_PASSWORD}
+COPY settings.xml /root/.m2/settings.xml
 COPY pom.xml .
 COPY src ./src
-
 RUN mvn clean verify
 FROM eclipse-temurin:8-jre-alpine
 WORKDIR /app
