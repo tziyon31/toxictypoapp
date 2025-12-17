@@ -10,6 +10,7 @@ pipeline {
     environment {
         DOCKER_IMAGE = "toxictypoapp:${env.BUILD_NUMBER}"
         EC2_HOST = '10.0.4.54'
+        EC2_HOST_2 = '10.0.9.208'
         MY_SLACK_CHANNEL = "#jenkins-tziyon"
         ARTIFACTORY_HOST = '15.206.176.155:8081'
         BRANCH_NAME = "${env.BRANCH_NAME ?: env.GIT_BRANCH ?: 'unknown'}"
@@ -145,37 +146,49 @@ pipeline {
                 sshagent(credentials: ['production-key']) {
                     script {
                         def ecrTag = "${env.BUILD_NUMBER}"
-                        sh """
-                            ssh -o StrictHostKeyChecking=no ubuntu@${EC2_HOST} '
-                                set -e
+                        
+                        def deployToInstance = { host ->
+                            sh """
+                                ssh -o StrictHostKeyChecking=no ubuntu@${host} '
+                                    set -e
 
-                                docker stop toxictypoapp || true
-                                docker rm -f toxictypoapp || true
+                                    docker stop toxictypoapp || true
+                                    docker rm -f toxictypoapp || true
 
-                                # Login to ECR using Instance Role
-                                aws ecr get-login-password --region ${AWS_REGION} \\
-                                  | docker login --username AWS --password-stdin ${ECR_REGISTRY}
+                                    # Login to ECR using Instance Role
+                                    aws ecr get-login-password --region ${AWS_REGION} \\
+                                      | docker login --username AWS --password-stdin ${ECR_REGISTRY}
 
-                                # Pull the image from ECR
-                                docker pull ${ECR_IMAGE}:${ecrTag}
+                                    # Pull the image from ECR
+                                    docker pull ${ECR_IMAGE}:${ecrTag}
 
-                                # Run the container
-                                docker run -d --name toxictypoapp \\
-                                  -p 8080:8080 \\
-                                  ${ECR_IMAGE}:${ecrTag}
+                                    # Run the container
+                                    docker run -d --name toxictypoapp \\
+                                      -p 8080:8080 \\
+                                      ${ECR_IMAGE}:${ecrTag}
 
-                                sleep 12
+                                    sleep 12
 
-                                echo "=== docker ps ==="
-                                docker ps -a | grep toxictypoapp || true
+                                    echo "=== docker ps ==="
+                                    docker ps -a | grep toxictypoapp || true
 
-                                echo "=== docker logs ==="
-                                docker logs --tail 120 toxictypoapp || true
+                                    echo "=== docker logs ==="
+                                    docker logs --tail 120 toxictypoapp || true
 
-                                echo "=== curl test ==="
-                                curl -v --max-time 5 http://localhost:8080/api/suggest/test
-                            '
-                        """
+                                    echo "=== curl test ==="
+                                    curl -v --max-time 5 http://localhost:8080/api/suggest/test
+                                '
+                            """
+                        }
+                        
+                        parallel(
+                            "Deploy to EC2 Instance 1": {
+                                deployToInstance(EC2_HOST)
+                            },
+                            "Deploy to EC2 Instance 2": {
+                                deployToInstance(EC2_HOST_2)
+                            }
+                        )
                     }
                 }
             }
