@@ -64,57 +64,63 @@ pipeline {
                         def appImage = docker.image("${DOCKER_IMAGE}")
 
                         appImage.withRun("-p 8083:8080 --name toxictypoapp-e2e-${env.BUILD_NUMBER}") { container ->
-                            try {
-                                // Wait for app readiness (retry loop)
-                                sh '''
-                                  echo "Waiting for app to become ready on http://localhost:8083 ..."
-                                  ready=0
-                                  for i in $(seq 1 30); do
-                                    if curl -fsS http://localhost:8083/api/suggest/test >/dev/null 2>&1; then
-                                      echo "App is ready (attempt $i)!"
-                                      ready=1
-                                      break
-                                    fi
-                                    echo "Not ready yet (attempt $i) - showing last logs:"
-                                    docker logs --tail 40 '"${container.id}"' || true
-                                    sleep 1
-                                  done
-
-                                  if [ "$ready" -ne 1 ]; then
-                                    echo "App did not become ready in time."
-                                    exit 1
-                                  fi
-                                '''
-
-                                // Build E2E test image
-                                def testImage = docker.build("toxictypo-e2e:${env.BUILD_NUMBER}", "-f src/test/Dockerfile src/test")
-
-                                // Run E2E container in the same network namespace as the app container
-                                def testContainerId = sh(
-                                    script: "docker run -d --network container:${container.id} toxictypo-e2e:${env.BUILD_NUMBER}",
-                                    returnStdout: true
-                                ).trim()
-
+                            withEnv(["APP_CID=${container.id}"]) {
                                 try {
-                                    // Wait for tests to finish and FAIL the stage if exit code != 0
-                                    int exitCode = sh(
-                                        script: "docker wait ${testContainerId}",
+                                    sh '''
+                                        echo "Waiting for app on http://localhost:8083 ..."
+                                        ready=0
+
+                                        for i in $(seq 1 30); do
+                                            # capture both status and error (if any)
+                                            code=$(curl -s -o /tmp/tt_body.txt -w "%{http_code}" http://localhost:8083/api/suggest/test || echo "000")
+
+                                            if [ "$code" = "200" ]; then
+                                                echo "App is ready (HTTP 200) on attempt $i!"
+                                                ready=1
+                                                break
+                                            fi
+
+                                            echo "Not ready yet (attempt $i). HTTP=$code"
+                                            echo "Response (first 200 chars):"
+                                            head -c 200 /tmp/tt_body.txt || true
+                                            echo
+                                            echo "Last container logs:"
+                                            docker logs --tail 40 "$APP_CID" || true
+                                            sleep 1
+                                        done
+
+                                        if [ "$ready" -ne 1 ]; then
+                                            echo "App did not become ready in time."
+                                            exit 1
+                                        fi
+                                    '''
+
+                                    def testImage = docker.build("toxictypo-e2e:${env.BUILD_NUMBER}", "-f src/test/Dockerfile src/test")
+
+                                    def testContainerId = sh(
+                                        script: "docker run -d --network container:${container.id} toxictypo-e2e:${env.BUILD_NUMBER}",
                                         returnStdout: true
-                                    ).trim().toInteger()
+                                    ).trim()
 
-                                    sh "docker logs ${testContainerId} || true"
+                                    try {
+                                        int exitCode = sh(
+                                            script: "docker wait ${testContainerId}",
+                                            returnStdout: true
+                                        ).trim().toInteger()
 
-                                    if (exitCode != 0) {
-                                        error("E2E failed: test container exit code = ${exitCode}")
-                                    } else {
-                                        echo "E2E passed."
+                                        sh "docker logs ${testContainerId} || true"
+
+                                        if (exitCode != 0) {
+                                            error("E2E failed: test container exit code = ${exitCode}")
+                                        } else {
+                                            echo "E2E passed."
+                                        }
+                                    } finally {
+                                        sh "docker rm -f --volumes ${testContainerId} || true"
                                     }
                                 } finally {
-                                    sh "docker rm -f --volumes ${testContainerId} || true"
+                                    sh 'docker logs --tail 200 "$APP_CID" || true'
                                 }
-                            } finally {
-                                // Always show app logs on teardown for debugging
-                                sh "docker logs ${container.id} || true"
                             }
                         }
                     }
