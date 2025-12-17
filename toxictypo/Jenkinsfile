@@ -62,65 +62,18 @@ pipeline {
                 dir('toxictypo/toxictypoapp') {
                     script {
                         def appImage = docker.image("${DOCKER_IMAGE}")
+                        def testImage = docker.build("toxictypo-e2e:${env.BUILD_NUMBER}", "-f src/test/Dockerfile src/test")
 
-                        appImage.withRun("-p 8083:8080 --name toxictypoapp-e2e-${env.BUILD_NUMBER}") { container ->
-                            withEnv(["APP_CID=${container.id}"]) {
-                                try {
-                                    sh '''
-                                        echo "Waiting for app on http://localhost:8083 ..."
-                                        ready=0
-
-                                        for i in $(seq 1 30); do
-                                            # capture both status and error (if any)
-                                            code=$(curl -s -o /tmp/tt_body.txt -w "%{http_code}" http://localhost:8083/api/suggest/test || echo "000")
-
-                                            if [ "$code" = "200" ]; then
-                                                echo "App is ready (HTTP 200) on attempt $i!"
-                                                ready=1
-                                                break
-                                            fi
-
-                                            echo "Not ready yet (attempt $i). HTTP=$code"
-                                            echo "Response (first 200 chars):"
-                                            head -c 200 /tmp/tt_body.txt || true
-                                            echo
-                                            echo "Last container logs:"
-                                            docker logs --tail 40 "$APP_CID" || true
-                                            sleep 1
-                                        done
-
-                                        if [ "$ready" -ne 1 ]; then
-                                            echo "App did not become ready in time."
-                                            exit 1
-                                        fi
-                                    '''
-
-                                    def testImage = docker.build("toxictypo-e2e:${env.BUILD_NUMBER}", "-f src/test/Dockerfile src/test")
-
-                                    def testContainerId = sh(
-                                        script: "docker run -d --network container:${container.id} toxictypo-e2e:${env.BUILD_NUMBER}",
-                                        returnStdout: true
-                                    ).trim()
-
-                                    try {
-                                        int exitCode = sh(
-                                            script: "docker wait ${testContainerId}",
-                                            returnStdout: true
-                                        ).trim().toInteger()
-
-                                        sh "docker logs ${testContainerId} || true"
-
-                                        if (exitCode != 0) {
-                                            error("E2E failed: test container exit code = ${exitCode}")
-                                        } else {
-                                            echo "E2E passed."
-                                        }
-                                    } finally {
-                                        sh "docker rm -f --volumes ${testContainerId} || true"
+                        appImage.withRun("--name toxictypo-app --network jenkins-docker_default") {
+                            testImage.inside("--network jenkins-docker_default") {
+                                parallel(
+                                    "Sanity Tests": {
+                                        sh 'cd /tests && python e2e_test.py toxictypo-app:8080 sanity 0'
+                                    },
+                                    "E2E Tests": {
+                                        sh 'cd /tests && python e2e_test.py toxictypo-app:8080 e2e 0'
                                     }
-                                } finally {
-                                    sh 'docker logs --tail 200 "$APP_CID" || true'
-                                }
+                                )
                             }
                         }
                     }
