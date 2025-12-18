@@ -19,7 +19,8 @@ pipeline {
         ECR_REPO = 'toxic-typo'
         ECR_REGISTRY = "${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
         ECR_IMAGE = "${ECR_REGISTRY}/${ECR_REPO}"
-        ALB_TARGET_GROUP_ARN = 'arn:aws:elasticloadbalancing:ap-south-1:936508713954:targetgroup/Toxics/5ff1933e2b7707ac'
+        ALB_TARGET_GROUP_ARN = 'arn:aws:elasticloadbalancing:ap-south-1:936508713954:targetgroup/toxics/7f0efa579b2a254a'
+        ALB_DNS_NAME = 'LB-toxic-939921428.ap-south-1.elb.amazonaws.com'
     }
 
     stages {
@@ -157,7 +158,7 @@ pipeline {
                         }
                         
                         def healthCheck = { privateIp ->
-                            sh(script: "ssh -o StrictHostKeyChecking=no ubuntu@${privateIp} 'curl -f -s -o /dev/null -w \"%{http_code}\" --max-time 5 http://localhost:8080/ || echo \"000\"'", returnStdout: true).trim() == "200"
+                            sh(script: "ssh -o StrictHostKeyChecking=no ubuntu@${privateIp} 'curl -f -s -o /dev/null -w \"%{http_code}\" --max-time 5 http://localhost:8080/api/name || echo \"000\"'", returnStdout: true).trim() == "200"
                         }
                         
                         // down instances first based on health check
